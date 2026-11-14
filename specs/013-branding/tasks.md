@@ -79,3 +79,16 @@
 | 完成判据 | 标题为 `OC Desktop`；图标为新物料；对话正常 |
 | 产出 | 截图 + 会话记录 |
 | 风险 | R2 |
+
+---
+
+## R2 — 包名修改（013-branding-r2，2026-11-02）
+
+> **需求编号:** 013-branding-r2 ｜ **git 分支:** 不改动 ｜ **新包名:** `top.fellow99.oc.OCDesktopHos`（原 `org.fellow99.oc.OCDesktop`）
+
+| 项 | 动作 |
+|---|---|
+| `AppScope/app.json5` `bundleName` | `org.fellow99.oc.OCDesktop` → `top.fellow99.oc.OCDesktopHos` |
+| `hvigorfile.ts` `EXPECTED_BUNDLE_NAME` + 顶部注释 | 同步改为 `top.fellow99.oc.OCDesktopHos` |
+| `web_engine/.../adapter/*.ets`（AppWindow/ElectronApp/PermissionManager/PopupWindow） | `bundleName` 字面量同步为 `top.fellow99.oc.OCDesktopHos` |
+| 构建 | `assembleHap` 编译+打包 ✅；`pack.info bundleName=top.fellow99.oc.OCDesktopHos`；签名被旧 Profile（绑定旧包名）阻断，需在 DevEco 为新包名重签 |

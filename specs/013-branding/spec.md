@@ -40,7 +40,7 @@
 - **不改上游的服务名与法律声明**（见 §4 FR-brand-005 的保护清单）：`OpenCode Console` / `OpenCode Go` /
   `OpenCode Zen` / `OpenCode Free` 是上游**真实产品名**，`settings.about.trademark` 是上游**商标归属声明**；
   把它们改成本工程品牌属于事实错误与法律风险。
-- **不改** `bundleName`（`org.fellow99.oc.OCDesktop`）。
+- **不改** `bundleName`（`top.fellow99.oc.OCDesktopHos`）。
 - 不做 i18n 文案重写（除品牌名本身）；不做发布证书 / 上架材料。
 
 ## 3. 上游事实（本规格前提，已核实）

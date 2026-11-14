@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "org.fellow99.oc.OCDesktop",
+    "bundleName": "top.fellow99.oc.OCDesktopHos",
     "vendor": "fellow99",
     // 版本规则（与 pi-desktop-hos 一致）：versionCode = major*10000 + minor*100 + patch
     // 2.2.5 → 2*10000 + 2*100 + 5 = 20205
