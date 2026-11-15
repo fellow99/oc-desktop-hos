@@ -729,7 +729,9 @@ export function brandNewSessionWordmark(text) {
   const quote = String.fromCharCode(34);
   const boxMarker = 'data-slot=wordmark-box';
   const firstGlyph = 'M18 30H6V18H18V30Z';
-  const arrayStart = text.indexOf('gr=[{cx:12');
+  // 字形数组以 `[{cx:12,` 字面量开头（v2.2.5 为 `gr=[{cx:12`，v2.3.0 压缩器把变量改名为 `zi`），
+  // 用与变量名无关的 `[{cx:12` 锚定，避免上游改名导致替换静默失效。
+  const arrayStart = text.indexOf('[{cx:12');
   if (arrayStart === -1) return { text, replaced: false };
   const first = text.indexOf(firstGlyph, arrayStart);
   const last = text.indexOf(UPSTREAM_NEW_SESSION_WORDMARK_LAST_PATH, arrayStart);
@@ -753,11 +755,11 @@ export function brandNewSessionWordmark(text) {
       attribute('fill', 'var(--icon-base)') +
       '>' + BRAND_NAME + '</text></svg>';
   let next = text.slice(0, boxOpenEnd + 1) + injected + text.slice(boxOpenEnd + 1);
-  // 容器注入后索引平移，重新定位数组。startMarker 为 `gr=[{cx:12`：`gr=` 占 3 字符，
-  // 其后紧跟开括号 `[`，必须保留——把 `[…]` 的**内容**替换为空，得到合法的 `gr=[]`（不能连 `[` 一起切掉）。
-  const start2 = next.indexOf('gr=[{cx:12');
+  // 容器注入后索引平移，重新定位数组。startMarker 为 `[{cx:12`：`[` 必须保留——把 `[…]` 的
+  // **内容**替换为空，得到合法的 `[]`（不能连 `[` 一起切掉）。
+  const start2 = next.indexOf('[{cx:12');
   require_(start2 !== -1, '新建会话字标数组重定位失败，拒绝替换');
-  const bracketOpen = start2 + 3; // 指向 `[`
+  const bracketOpen = start2; // 指向 `[`
   const lastAt2 = next.indexOf(UPSTREAM_NEW_SESSION_WORDMARK_LAST_PATH, bracketOpen);
   const end2 = next.indexOf('}]', lastAt2);
   require_(end2 !== -1 && next[bracketOpen] === '[' && next[end2 + 1] === ']', '新建会话字标数组边界异常，拒绝替换');
