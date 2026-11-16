@@ -193,9 +193,9 @@ node scripts/collect-app.mjs                            # 含 collectPluginRunti
 ### 6.2 真机命令
 
 ```bash
-hdc uninstall org.fellow99.oc.OCDesktop
+hdc uninstall top.fellow99.oc.OCDesktopHos
 hdc app install -r electron/build/default/outputs/default/electron-default-signed.hap
-hdc shell aa start -a EntryAbility -b org.fellow99.oc.OCDesktop
+hdc shell aa start -a EntryAbility -b top.fellow99.oc.OCDesktopHos
 hdc fport tcp:19229 tcp:9229                            # CDP：主进程 = 服务端进程
 hdc shell "hilog -x | grep oc-desktop"                  # 诊断行 / 归因行
 ```

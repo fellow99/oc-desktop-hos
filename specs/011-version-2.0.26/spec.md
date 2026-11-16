@@ -171,5 +171,5 @@ opencode `v2.0.26` 并发布 `versionName = 2.0.26`，清理历史中间产物�
 - 不做应用市场上架材料、ACL 申请、发布证书。
 - 不做后台常驻 / 开机自启 / 托盘（属 Phase 2/3，见 `docs/工程规划-V2.md` §7）。
 - 不做 PTY 终端面板（平台级不可用）。
-- 不改 `bundleName`（`org.fellow99.oc.OCDesktop`）。
+- 不改 `bundleName`（`top.fellow99.oc.OCDesktopHos`）。
 - 不切换、不新建、不重命名 git 分支。

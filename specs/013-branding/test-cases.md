@@ -42,5 +42,5 @@
 | BT-41 | AC-04 | 首屏品牌区截图 | 显示 `OC Desktop`，Logo 为新物料 | ⬜ |
 | BT-42 | AC-01 | 窗口标题栏 | `OC Desktop` | ⬜ |
 | BT-43 | AC-06 | 桌面/任务栏图标 | 新图标（非纯色占位） | ⬜ |
-| BT-44 | AC-12 | 读设备包信息 | `versionName 2.0.26` / `versionCode 20026` / `bundleName org.fellow99.oc.OCDesktop` | ⬜ |
+| BT-44 | AC-12 | 读设备包信息 | `versionName 2.0.26` / `versionCode 20026` / `bundleName top.fellow99.oc.OCDesktopHos` | ⬜ |
 | BT-45 | AC-11 | 一次真实对话 | 正常回复（不回归） | ⬜ |

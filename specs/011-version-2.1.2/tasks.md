@@ -64,7 +64,7 @@
 | 项 | 内容 |
 |---|---|
 | 回引 | FR-ver-106 |
-| 动作 | `hdc uninstall org.fellow99.oc.OCDesktop` → `hdc app install -r ...` → `hdc shell aa start -a EntryAbility -b org.fellow99.oc.OCDesktop` |
+| 动作 | `hdc uninstall top.fellow99.oc.OCDesktopHos` → `hdc app install -r ...` → `hdc shell aa start -a EntryAbility -b top.fellow99.oc.OCDesktopHos` |
 | 完成判据 | 安装成功 + 界面加载非白屏 |
 
 ## M4 测试与报告（T09–T11）

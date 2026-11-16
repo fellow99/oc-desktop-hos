@@ -1,4 +1,4 @@
-# ACL 申请清单（OC Desktop / `org.fellow99.oc.OCDesktop`）
+# ACL 申请清单（OC Desktop / `top.fellow99.oc.OCDesktopHos`）
 
 > **版本**：v3 ｜ **日期**：2026-10-14 ｜ **适用工程**：`oc-desktop-hos`
 > **用途**：**申请操作手册**。列出本工程必须申请的**受限权限（ACL）**、**开放权限（免 ACL）**、**明确不申请**的项与理由，以及 AGC 提交与上架合规前置。
@@ -243,7 +243,7 @@
 | `runtime-overlays/web_engine/src/main/module.json5` | 同上的 `requestPermissions` / `definePermissions`（回盖源） | ✅ md5 与目标一致 |
 | `web_engine/src/main/resources/<locale>/element/string.json`（base / en_US / zh_CN） | 8 条权限 `reason` 文案（含 `inherit_parent_permission`、`ignore_library_validation`、`exempt_anonymous_executable_memory` 三个新 key） | ✅ 已加入 `OVERLAY_FILES`，内容与 dsh 一致（否则会被 `collect-runtime` 的上游资源覆盖） |
 | `electron/src/main/module.json5` → `requestPermissions` / `backgroundModes` | `KEEP_BACKGROUND_RUNNING` + EntryAbility `backgroundModes: ["taskKeeping"]` | ✅ 已声明（守卫阶段 10.6d） |
-| `AppScope/app.json5` | `bundleName = org.fellow99.oc.OCDesktop`、`label = OC Desktop`、`versionCode` 递增策略 | ✅ 已落地（见 `specs/108-signing-identity/`） |
+| `AppScope/app.json5` | `bundleName = top.fellow99.oc.OCDesktopHos`、`label = OC Desktop`、`versionCode` 递增策略 | ✅ 已落地（见 `specs/108-signing-identity/`） |
 | `electron/src/main/resources/<locale>/element/string.json` | 三处 `EntryAbility_label` 同步改名 | ✅ 已落地（改名漏一处即出现旧名） |
 
 > **安装期硬约束（🔶 沿用 dsh，本工程不随包分发 ELF，当前不适用）**：若将来把自有 ELF 写进 `.permission` 节，其声明的权限**不得超过** HAP 已声明的权限，否则安装失败。

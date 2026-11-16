@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 设备 | 真机（`hdc target <设备 SN>`），2-in-1 / PC 模式 |
-| 应用 | `org.fellow99.oc.OCDesktop`（`versionCode 20026`），debug 签名 HAP |
+| 应用 | `top.fellow99.oc.OCDesktopHos`（`versionCode 20026`），debug 签名 HAP |
 | 宿主形态 | `OCR_HOST_MODE=inprocess`（默认） |
 | 渲染通道 | `OCR_RENDER_MODE=chromium`（默认） |
 | 关键路径 | `<userData>` = `/data/storage/el2/base/files`；沙箱工作区 `<userData>/workspace`；凭据文件 `<userData>/.git-credentials`；插件物化点 `<userData>/config/opencode/plugin/oc-plugin-git/` |

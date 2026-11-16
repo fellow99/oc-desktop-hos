@@ -11,7 +11,7 @@
 
 | 项 | 值 |
 |---|---|
-| 应用名 / bundleName | **OC Desktop** / `org.fellow99.oc.OCDesktop` |
+| 应用名 / bundleName | **OC Desktop** / `top.fellow99.oc.OCDesktopHos` |
 | 版本 | **`2.2.5`** / `versionCode` **20205**（规则 `major*10000 + minor*100 + patch`；版本规格见 `specs/011-version-2.2.5/`） |
 | 目标设备 | `2in1` / `tablet`（不做 phone） |
 | 上游基线 | opencode **v2.2.5**（tag `v2.2.5` / 提交 `9bbb8ce18c` / 分支 `Branch_v2.2.5`） |
@@ -55,12 +55,12 @@ node scripts\build-opencode.mjs
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\build-debug.ps1
 
 # ⑤ 安装 + 启动（部署前建议先卸载，清掉 userData 里的旧产物与 marker）
-hdc uninstall org.fellow99.oc.OCDesktop
+hdc uninstall top.fellow99.oc.OCDesktopHos
 hdc app install -r electron\build\default\outputs\default\electron-default-signed.hap
-hdc shell aa start -a EntryAbility -b org.fellow99.oc.OCDesktop
-hdc uninstall org.fellow99.oc.OCDesktop
+hdc shell aa start -a EntryAbility -b top.fellow99.oc.OCDesktopHos
+hdc uninstall top.fellow99.oc.OCDesktopHos
 hdc app install -r electron\build\default\outputs\default\electron-default-signed.hap
-hdc shell aa start -a EntryAbility -b org.fellow99.oc.OCDesktop
+hdc shell aa start -a EntryAbility -b top.fellow99.oc.OCDesktopHos
 ```
 
 常用参数：

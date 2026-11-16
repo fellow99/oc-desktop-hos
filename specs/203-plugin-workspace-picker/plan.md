@@ -207,9 +207,9 @@ node scripts\collect-app.mjs
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\build-debug.ps1
 
 # 部署（先卸载清 userData 旧产物与 marker）
-& "D:\oh-workspace\DevEco Studio\sdk\default\openharmony\toolchains\hdc.exe" uninstall org.fellow99.oc.OCDesktop
+& "D:\oh-workspace\DevEco Studio\sdk\default\openharmony\toolchains\hdc.exe" uninstall top.fellow99.oc.OCDesktopHos
 & "…\hdc.exe" app install -r electron\build\default\outputs\default\electron-default-signed.hap
-& "…\hdc.exe" shell aa start -a EntryAbility -b org.fellow99.oc.OCDesktop
+& "…\hdc.exe" shell aa start -a EntryAbility -b top.fellow99.oc.OCDesktopHos
 ```
 
 `--inspect` 测试通道（debug 构建）：
