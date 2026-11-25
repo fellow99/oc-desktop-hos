@@ -188,10 +188,11 @@ function stage2Install() {
 }
 
 function stage3Build() {
-  banner('build-opencode', '构建 dist-node（--target=linux-arm64 --bundle-only）');
+  banner('build-opencode', '构建 dist-node（--bundle-only；目标经 OPENCODE_TARGET 环境变量注入）');
   runOrFail(BUN, ['run', '--cwd', 'packages/cli', 'script/build-node.ts', '--bundle-only'], {
     cwd: OPENCODE_DIR,
     stdio: 'inherit',
+    env: { ...process.env, OPENCODE_TARGET: 'linux-arm64' },
   });
   const product = join(OPENCODE_DIR, 'packages', 'cli', 'dist-node');
   require_(isFile(join(product, 'opencode.mjs')), `产物入口未生成: ${join(product, 'opencode.mjs')}`);
