@@ -72,7 +72,7 @@ const PRUNE_PATTERNS = [
 
 function main() {
   banner('collect-opencode', '物化 opencode Node 产物');
-  require_(isDir(PRODUCT_DIR), `产物目录缺失: ${PRODUCT_DIR}\n  请先执行: bun run --cwd packages/cli script/build-node.ts --target=linux-arm64 --bundle-only`);
+  require_(isDir(PRODUCT_DIR), `产物目录缺失: ${PRODUCT_DIR}\n  请先执行: bun run --cwd packages/cli script/build-node.ts --bundle-only（OPENCODE_TARGET=linux-arm64） --bundle-only`);
   const entry = join(PRODUCT_DIR, 'opencode.mjs');
   require_(isFile(entry), `产物入口缺失: ${entry}`);
   const appArchive = join(PRODUCT_DIR, 'assets', 'app-archive.bin');

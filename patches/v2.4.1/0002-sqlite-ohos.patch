@@ -1,0 +1,423 @@
+diff --git a/packages/core/package.json b/packages/core/package.json
+index c037ba6036..45738001bf 100644
+--- a/packages/core/package.json
++++ b/packages/core/package.json
+@@ -31,6 +31,7 @@
+   },
+   "imports": {
+     "#sqlite": {
++      "ohos": "./src/database/sqlite.ohos.ts",
+       "workerd": "./src/database/sqlite.workerd.ts",
+       "bun": "./src/database/sqlite.bun.ts",
+       "node": "./src/database/sqlite.node.ts",
+diff --git a/packages/core/src/database/sqlite.ohos.ts b/packages/core/src/database/sqlite.ohos.ts
+new file mode 100644
+index 0000000000..cda94c54ae
+--- /dev/null
++++ b/packages/core/src/database/sqlite.ohos.ts
+@@ -0,0 +1,405 @@
++/**
++ * HarmonyOS (`ohos`) variant of `#sqlite`.
++ *
++ * `packages/core/package.json` maps the `ohos` condition here and the CLI build puts `"ohos"` ahead
++ * of `"node"` in `resolve.conditions`, so an ohos build never reaches the upstream `node` variant.
++ *
++ * Why it exists: `sqlite.node.ts` opens `node:sqlite`'s `DatabaseSync`, but the HarmonyOS runtime
++ * ships a customized Node without the sqlite binding — there, even importing `node:sqlite` fails
++ * with `No such binding: sqlite`. This file therefore never references that module statically;
++ * both backends are pulled in with `require` at runtime. Only on a host (Electron 37 / Node 22.17,
++ * see `oc-desktop-hos/scripts/smoke-node22.mjs`) does `node:sqlite` exist at all.
++ *
++ * Backend loading is two-tier, tried in order:
++ *   1. `require(process.env.OPENCODE_BETTER_SQLITE3_PATH ?? "better-sqlite3")` — the device path.
++ *      The JS half of better-sqlite3 ships inside the materialized runtime tree next to the bundle
++ *      (so a bare specifier resolves), and the native half is deployed from `electron/libs/arm64-v8a/`
++ *      into `/data/storage/el1/bundle/libs/arm64/`: a `.node` extracted into the app data directory
++ *      cannot be dlopen'ed, so the environment variable carries its absolute path. It may point at
++ *      the module directory or straight at `better_sqlite3.node` (see docs/工程规划-V2.md §3.6).
++ *   2. `node:sqlite`'s `DatabaseSync` — host-side fallback only, reached when tier 1 throws. On a
++ *      device the binding is absent, so a tier 2 failure reports both backends and both reasons.
++ *
++ * v2.3.0 removed the shared `database/sqlite.ts` base class: each platform variant now owns its
++ * whole client (`supportsTuningPragmas` / `supportsForeignKeyToggle` / `sqliteLayer` / `resultCode`).
++ * This file therefore builds the `Connection` itself and hands it to `SqlClient.make` through
++ * `SqlClient.makeSqliteAcquirers`, mirroring `@effect/sql-sqlite-node`'s `make` (which cannot be
++ * reused here because it imports `node:sqlite` statically).
++ */
++import { createRequire } from "node:module"
++import { Context, Duration, Effect, Layer, Option, Schema, Semaphore, Stream } from "effect"
++import { Reactivity } from "effect/reactivity"
++import { SqlClient, Statement } from "effect/sql"
++import type { Connection } from "effect/sql/SqlConnection"
++import { classifySqliteError, SqlError } from "effect/sql/SqlError"
++
++const ATTR_DB_SYSTEM_NAME = "db.system.name"
++const MAX_BUSY_TIMEOUT = 2_147_483_647
++
++export const supportsTuningPragmas = true
++
++// better-sqlite3 leaves foreign keys OFF, the upstream node variant enables them at open.
++export const supportsForeignKeyToggle = true
++
++export interface Config {
++  readonly filename: string
++  readonly readonly?: boolean | undefined
++  readonly disableWAL?: boolean | undefined
++  readonly timeout?: number | undefined
++  readonly allowExtension?: boolean | undefined
++  readonly spanAttributes?: Record<string, unknown> | undefined
++  readonly transformResultNames?: ((str: string) => string) | undefined
++  readonly transformQueryNames?: ((str: string) => string) | undefined
++}
++
++/** The statement surface both backends are normalized onto. */
++interface SyncStatement {
++  setReadBigInts(enabled: boolean): void
++  setReturnArrays(enabled: boolean): void
++  all(...params: Array<unknown>): Array<Record<string, unknown>>
++  run(...params: Array<unknown>): unknown
++}
++
++/** The database surface both backends are normalized onto. */
++interface SyncDatabase {
++  prepare(query: string): SyncStatement
++  exec(sql: string): void
++  loadExtension(path: string): void
++  pragma(source: string): void
++  isTransaction(): boolean
++  close(): void
++}
++
++interface BetterSqlite3Statement {
++  /** false = 该语句不返回数据（PRAGMA 赋值 / DDL 等）：better-sqlite3 的 all() 会抛错，需走 run() */
++  readonly reader: boolean
++  safeIntegers(enabled: boolean): unknown
++  raw(enabled: boolean): unknown
++  all(...params: Array<unknown>): Array<Record<string, unknown>>
++  run(...params: Array<unknown>): unknown
++}
++
++interface BetterSqlite3Database {
++  prepare(query: string): BetterSqlite3Statement
++  exec(sql: string): void
++  loadExtension(path: string): void
++  pragma(source: string, options?: { simple?: boolean }): unknown
++  inTransaction: boolean
++  close(): void
++}
++
++type BetterSqlite3Constructor = new (
++  filename: string,
++  options?: { readonly?: boolean; timeout?: number; fileMustExist?: boolean },
++) => BetterSqlite3Database
++
++// Resolved against the bundle, so a bare specifier finds the `node_modules` shipped with it.
++const require = createRequire(import.meta.url)
++
++function openBetterSqlite3(specifier: string, config: Config): SyncDatabase {
++  const Database = require(specifier) as BetterSqlite3Constructor
++  const database = new Database(config.filename, {
++    readonly: config.readonly === true,
++    // better-sqlite3 的选项校验会拒绝「存在但为 undefined」的 timeout，因此仅在传入正整数时才带上该键；
++    // 缺省时由 better-sqlite3 使用自己的默认值（5000ms），比传 0 更适合设备。
++    ...(typeof config.timeout === "number" && Number.isInteger(config.timeout) && config.timeout > 0
++      ? { timeout: config.timeout }
++      : {}),
++  })
++  // better-sqlite3 leaves foreign keys OFF, the upstream node variant enables them at open.
++  database.pragma("foreign_keys = ON")
++  return {
++    prepare: (query) => {
++      const statement = database.prepare(query)
++      return {
++        setReadBigInts: (enabled) => {
++          statement.safeIntegers(enabled)
++        },
++        setReturnArrays: (enabled) => {
++          // better-sqlite3 only implements the enabling direction.
++          if (enabled) statement.raw(true)
++        },
++        // 语义必须与 node:sqlite 对齐：node 的 all() 对「不返回数据」的语句返回 []，而 better-sqlite3 会抛
++        // "This statement does not return data. Use run() instead"。设备侧 sqlite 变体走 better-sqlite3，
++        // 不对齐会让服务端启动时的 `PRAGMA synchronous = NORMAL` 直接失败（真机实测：cli process failed）。
++        // 注意：aarch64-ohos / ABI v138 的 better-sqlite3 构建未暴露可用的 reader 标志（真机实测
++        // reader === false 判据不成立），因此以「错误语义」兜底，而不依赖该属性。
++        all: (...params) => {
++          if (statement.reader === false) {
++            statement.run(...params)
++            return []
++          }
++          try {
++            return statement.all(...params)
++          } catch (error) {
++            if (/does not return data/i.test(String((error as Error)?.message ?? error))) {
++              statement.run(...params)
++              return []
++            }
++            throw error
++          }
++        },
++        run: (...params) => statement.run(...params),
++      }
++    },
++    exec: (sql) => database.exec(sql),
++    loadExtension: (path) => database.loadExtension(path),
++    pragma: (source) => {
++      database.pragma(source)
++    },
++    isTransaction: () => database.inTransaction === true,
++    close: () => database.close(),
++  }
++}
++
++interface NodeSqliteStatement {
++  setReadBigInts(enabled: boolean): void
++  setReturnArrays(enabled: boolean): void
++  all(...params: Array<unknown>): Array<Record<string, unknown>>
++  run(...params: Array<unknown>): unknown
++}
++
++interface NodeSqliteDatabase {
++  prepare(query: string): NodeSqliteStatement
++  exec(sql: string): void
++  loadExtension(path: string): void
++  isTransaction: boolean
++  close(): void
++}
++
++/**
++ * 加载 node:sqlite（tier 2，仅用于 host 侧门禁）。
++ * 优先用 process.getBuiltinModule（Node ≥22.3）：它直接返回 builtin，绕开 ESM/CJS 加载器，
++ * 因而不会被产物前导通过 module.registerHooks 注册的模块钩子干扰（否则会报
++ * "load hook returned null for source"）。缺省时退回普通 require。
++ */
++function loadNodeSqlite(): Record<string, unknown> {
++  const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule
++  if (typeof getBuiltin === "function") return getBuiltin("node:sqlite") as Record<string, unknown>
++  return require("node:sqlite") as Record<string, unknown>
++}
++
++function openNodeSqlite(config: Config): SyncDatabase {
++  const { DatabaseSync } = loadNodeSqlite() as {
++    DatabaseSync: new (
++      filename: string,
++      options?: {
++        readOnly?: boolean
++        timeout?: number
++        allowExtension?: boolean
++        enableForeignKeyConstraints?: boolean
++        open?: boolean
++      },
++    ) => NodeSqliteDatabase
++  }
++  const database = new DatabaseSync(config.filename, {
++    readOnly: config.readonly,
++    timeout: config.timeout,
++    allowExtension: config.allowExtension,
++    enableForeignKeyConstraints: true,
++    open: true,
++  })
++  return {
++    prepare: (query) => database.prepare(query),
++    exec: (sql) => database.exec(sql),
++    loadExtension: (path) => database.loadExtension(path),
++    pragma: (source) => {
++      database.exec(`PRAGMA ${source}`)
++    },
++    isTransaction: () => database.isTransaction === true,
++    close: () => database.close(),
++  }
++}
++
++function reason(error: unknown) {
++  return error instanceof Error ? error.message : String(error)
++}
++
++function openDatabase(config: Config): SyncDatabase {
++  const specifier = process.env.OPENCODE_BETTER_SQLITE3_PATH ?? "better-sqlite3"
++  try {
++    return openBetterSqlite3(specifier, config)
++  } catch (betterSqlite3) {
++    try {
++      return openNodeSqlite(config)
++    } catch (nodeSqlite) {
++      throw new Error(
++        `Failed to open SQLite database ${config.filename}: neither backend is available.\n` +
++          `  better-sqlite3 (${specifier}): ${reason(betterSqlite3)}\n` +
++          `  node:sqlite (DatabaseSync): ${reason(nodeSqlite)}\n` +
++          "On HarmonyOS the sqlite binding is missing entirely: ship the aarch64-ohos " +
++          "better_sqlite3.node from electron/libs/arm64-v8a/ and point OPENCODE_BETTER_SQLITE3_PATH " +
++          "at it (it cannot be dlopen'ed from the extracted resfile tree).",
++      )
++    }
++  }
++}
++
++const fail = (cause: unknown, message: string, operation: string) =>
++  new SqlError({ reason: classifySqliteError(cause, { message, operation }) })
++
++interface OhosConnection extends Connection {
++  isTransaction(): boolean
++}
++
++const make = (config: Config) =>
++  Effect.gen(function* () {
++    const native = yield* Effect.acquireRelease(
++      Effect.try({
++        try: () => openDatabase(config),
++        catch: (cause) => fail(cause, "Failed to open database", "connect"),
++      }),
++      (db: SyncDatabase) => Effect.sync(() => db.close()),
++    )
++
++    const exec = (sql: string) =>
++      Effect.try({
++        try: () => native.exec(sql),
++        catch: (cause) => fail(cause, "Failed to configure database", "connect"),
++      })
++
++    const busyTimeout = Math.min(
++      MAX_BUSY_TIMEOUT,
++      Math.max(0, Math.round(Duration.toMillis(config.timeout ?? 5000))),
++    )
++    yield* exec(`PRAGMA busy_timeout = ${busyTimeout}`)
++
++    if (config.disableWAL !== true && config.readonly !== true) {
++      // Switching to WAL can fail with SQLITE_BUSY before the busy handler runs; the driver's own
++      // busy timeout covers the wait, so a failure here is a real failure.
++      yield* Effect.try({
++        try: () => native.pragma("journal_mode = WAL"),
++        catch: (cause) => fail(cause, "Failed to configure database", "connect"),
++      })
++    }
++
++    const runStatement = (statement: SyncStatement, params: ReadonlyArray<unknown>) =>
++      Effect.withFiber<ReadonlyArray<Record<string, unknown>>, SqlError>((fiber) =>
++        Effect.try({
++          try: () => {
++            statement.setReadBigInts(Context.get(fiber.context, SqlClient.SafeIntegers))
++            return statement.all(...params)
++          },
++          catch: (cause) => fail(cause, "Failed to execute statement", "execute"),
++        }),
++      )
++
++    const runStatementValues = (statement: SyncStatement, params: ReadonlyArray<unknown>) =>
++      Effect.withFiber<ReadonlyArray<ReadonlyArray<unknown>>, SqlError>((fiber) =>
++        Effect.try({
++          try: () => {
++            statement.setReadBigInts(Context.get(fiber.context, SqlClient.SafeIntegers))
++            statement.setReturnArrays(true)
++            return statement.all(...params) as unknown as ReadonlyArray<ReadonlyArray<unknown>>
++          },
++          catch: (cause) => fail(cause, "Failed to execute statement", "execute"),
++        }),
++      )
++
++    const prepare = (sql: string) =>
++      Effect.try({
++        try: () => native.prepare(sql),
++        catch: (cause) => fail(cause, "Failed to prepare statement", "prepare"),
++      })
++
++    const run = (sql: string, params: ReadonlyArray<unknown>) =>
++      Effect.flatMap(prepare(sql), (statement) => runStatement(statement, params))
++
++    const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
++      Effect.acquireUseRelease(
++        prepare(sql),
++        (statement) => runStatementValues(statement, params),
++        (statement) => Effect.sync(() => statement.setReturnArrays(false)),
++      )
++
++    const connection: OhosConnection = {
++      isTransaction: () => native.isTransaction(),
++      execute: (sql, params, transformRows) =>
++        transformRows ? Effect.map(run(sql, params), transformRows) : run(sql, params),
++      executeRaw: (sql, params) => run(sql, params),
++      executeValues: (sql, params) => runValues(sql, params),
++      executeValuesUnprepared: (sql, params) =>
++        Effect.flatMap(prepare(sql), (statement) => runStatementValues(statement, params)),
++      executeUnprepared: (sql, params, transformRows) => {
++        const effect = Effect.flatMap(prepare(sql), (statement) => runStatement(statement, params ?? []))
++        return transformRows ? Effect.map(effect, transformRows) : effect
++      },
++      executeStream: () => Stream.die("executeStream not implemented"),
++    }
++
++    const { acquirer, borrower, isTransaction, onCommitFailure, transactionAcquirer } =
++      SqlClient.makeSqliteAcquirers({
++        connection: Effect.succeed(connection),
++        semaphore: yield* Semaphore.make(1),
++        isTransaction: (conn) => conn.isTransaction(),
++      })
++
++    return yield* SqlClient.make({
++      driver: "sqlite-ohos",
++      acquirer,
++      borrower,
++      compiler: Statement.makeCompilerSqlite(config.transformQueryNames),
++      transactionAcquirer,
++      onCommitFailure,
++      isTransaction,
++      releaseSavepoint: (name) => `RELEASE SAVEPOINT ${name}`,
++      beginTransaction: config.readonly === true ? "BEGIN" : "BEGIN IMMEDIATE",
++      spanAttributes: [
++        ...(config.spanAttributes ? Object.entries(config.spanAttributes) : []),
++        [ATTR_DB_SYSTEM_NAME, "sqlite"],
++      ],
++      transformRows: config.transformResultNames
++        ? Statement.defaultTransforms(config.transformResultNames).array
++        : undefined,
++    })
++  })
++
++export const sqliteLayer = (config: Config): Layer.Layer<SqlClient.SqlClient> =>
++  Layer.effect(SqlClient.SqlClient, make(config)).pipe(Layer.provide(Reactivity.layer), Layer.orDie)
++
++// better-sqlite3 reports primary result codes as `SQLITE_<NAME>` strings; node:sqlite reports the
++// numeric extended code. StorageFailure only reads the primary code (low byte), so a name map is
++// enough for the device path while the host path keeps its numeric code.
++const primaryCodes: Record<string, number> = {
++  SQLITE_ERROR: 1,
++  SQLITE_INTERNAL: 2,
++  SQLITE_PERM: 3,
++  SQLITE_ABORT: 4,
++  SQLITE_BUSY: 5,
++  SQLITE_LOCKED: 6,
++  SQLITE_NOMEM: 7,
++  SQLITE_READONLY: 8,
++  SQLITE_INTERRUPT: 9,
++  SQLITE_IOERR: 10,
++  SQLITE_CORRUPT: 11,
++  SQLITE_NOTFOUND: 12,
++  SQLITE_FULL: 13,
++  SQLITE_CANTOPEN: 14,
++  SQLITE_PROTOCOL: 15,
++  SQLITE_EMPTY: 16,
++  SQLITE_SCHEMA: 17,
++  SQLITE_TOOBIG: 18,
++  SQLITE_CONSTRAINT: 19,
++  SQLITE_MISMATCH: 20,
++  SQLITE_MISUSE: 21,
++  SQLITE_NOLFS: 22,
++  SQLITE_AUTH: 23,
++  SQLITE_FORMAT: 24,
++  SQLITE_RANGE: 25,
++  SQLITE_NOTADB: 26,
++}
++
++const decodeErrCode = Schema.decodeUnknownOption(Schema.Struct({ errcode: Schema.Number }))
++const decodeCode = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }))
++
++export const resultCode = (cause: unknown): number | undefined => {
++  const numeric = decodeErrCode(cause)
++  if (Option.isSome(numeric)) return numeric.value.errcode
++
++  const named = decodeCode(cause)
++  if (Option.isNone(named)) return undefined
++
++  const code = named.value.code
++  const entry = Object.keys(primaryCodes).find((name) => code === name || code.startsWith(`${name}_`))
++  return entry === undefined ? undefined : primaryCodes[entry]
++}
