@@ -45,6 +45,16 @@ jobs:
       - name: Checkout oc-desktop-hos
         uses: actions/checkout@v4
 
+      - name: 检出上游 opencode（锁定基线 d98c6c183c / Branch_v2.5.1）
+        uses: actions/checkout@v4
+        with:
+          repository: anomalyco/opencode
+          ref: d98c6c183c72d0f9aa66108721b2a27c04936df2
+          path: upstream-opencode
+          # 必须完整对象集：apply-patches 的 `rev-parse --short`（auto 长度）基线守卫
+          # 依赖与本机一致的 abbrev 长度；shallow 对象集会缩短长度导致误杀。
+          fetch-depth: 0
+
       - name: 克隆兄弟 harmonypc-electron（运行时外壳 + runtime-manifest.json）
         shell: bash
         run: |
@@ -135,7 +145,7 @@ jobs:
         run: node scripts/collect-runtime.mjs
 
       - name: ② build-opencode（补丁 6/6 → node22 bundle → collect → 品牌断言）
-        run: OPENCODE_NODE_TARGET=node22 node scripts/build-opencode.mjs --no-smoke
+        run: OCR_OPENCODE_DIR="${{ github.workspace }}/upstream-opencode" OPENCODE_NODE_TARGET=node22 node scripts/build-opencode.mjs --no-smoke
 
       # ── hvigor（未签名）────────────────────────────────────────────────────
       - name: ③ hvigorw assembleHap（SIGN_MODE 未给材料 ⇒ 未签名）
