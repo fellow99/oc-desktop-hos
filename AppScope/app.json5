@@ -3,9 +3,9 @@
     "bundleName": "top.fellow99.oc.OCDesktopHos",
     "vendor": "fellow99",
     // 版本规则（与 pi-desktop-hos 一致）：versionCode = major*10000 + minor*100 + patch
-    // 2.3.0 → 2*10000 + 3*100 + 0 = 20300
-    "versionCode": 20401,
-    "versionName": "2.4.1",
+    // 2.5.1 → 2*10000 + 5*100 + 1 = 20501
+    "versionCode": 20501,
+    "versionName": "2.5.1",
     "icon": "$media:app_icon",
     "label": "$string:app_name",
     "configuration": "$profile:configuration",

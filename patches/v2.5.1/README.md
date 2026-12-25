@@ -1,6 +1,6 @@
-# patches/v2.4.1 — oc-desktop-hos 上游幂等补丁
+# patches/v2.5.1 — oc-desktop-hos 上游幂等补丁
 
-基线：opencode **v2.4.1**（tag `v2.4.1` / 提交 `6f0514052a` / 分支 `Branch_v2.4.1`）。
+基线：opencode **v2.5.1**（tag `v2.5.1` / 提交 `d98c6c183c` / 分支 `Branch_v2.5.1`）。
 由 `scripts/build-opencode.mjs` 阶段 ① 幂等应用到 `../opencode`，再由阶段 ③ 构建产物。
 
 | 补丁 | 落点 | 作用 | 为什么上游不能直接接受 | v2.4.1 迁移 |
@@ -24,7 +24,10 @@ v2.2.5 的 `0002` 在 v2.4.1 上 **`git apply --check` 会通过**，但它 `imp
 组装客户端；事务走上默认 `BEGIN IMMEDIATE` / `COMMIT` / `SAVEPOINT`。
 `resultCode()` 把 better-sqlite3 的 `SQLITE_*` 名称映射为数字主码（`StorageFailure` 只读低字节）。
 
-## v2.2.5 → v2.4.1 迁移记录
+## v2.4.1 → v2.5.1 迁移记录
+
+上游漂移 1214 提交 / 5870 文件。本轮 6 条补丁 `git apply --check` 全部干净通过，
+原文迁移；无重生成、无重做。
 
 - **原样复用（5 条）**：`0001` / `0003` / `0004` / `0005` / `0006`→重生成（见下）。
 - **重生成（2 条）**：`0002`（基类删除）、`0006`（`select.ts` 上游重构）。
