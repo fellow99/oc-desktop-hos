@@ -27,7 +27,7 @@ electron/            entry 模块：运行时 SO + Chromium 资源 + Ability 装
 web_engine/          HAR：ArkTS 桥接层 + resfile 承载应用产物（含 opencode-dist.tar.gz）
 src-main/            Electron 主进程源码（main.js / sidecar.js / tar-extract.js）
 scripts/             构建流水线（见下）
-patches/v2.5.1/      对上游的幂等补丁（含 README；v2.2.5/v2.3.0/v2.1.2/v2.0.26 目录为历史锚点）
+patches/v2.5.1/      对上游的幂等补丁（含 README；v2.4.1 / v2.2.5 / v2.3.0 / v2.1.2 / v2.0.26 目录为历史锚点）
 runtime-overlays/    copy 后回盖白名单（模块清单 / 显示名资源）
 specs/               NNN-name/{spec.md,plan.md} 规格体系（索引见 specs/README.md）
 docs/                工程规划 + 四件套（能力清单 / ACL 清单 / toybox 清单 / 真机验证记录）
