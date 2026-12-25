@@ -96,6 +96,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: 记录 Node 24 目录（setup-ohos 会用其内置 Node 18 占 PATH，随后夺回优先权）
+        shell: bash
+        run: |
+          NODE_BIN="$(command -v node)"
+          echo "NODE24_HOME=$(dirname "${NODE_BIN}")" >> "$GITHUB_ENV"
       - name: JDK 17（hvigor JVM 任务；未签名构建跳过 SignHap，保险保留）
         uses: actions/setup-java@v4
         with:
@@ -120,6 +125,9 @@ jobs:
           test -x "${BUNDLED_NODE_HOME}/node" || { echo "::error::未找到 CLI 内置 node：${BUNDLED_NODE_HOME}"; exit 1; }
           echo "DEVECO_NODE_HOME=${BUNDLED_NODE_HOME}" >> "$GITHUB_ENV"
           echo "DEVECO_SDK_HOME=${HOS_SDK_HOME}" >> "$GITHUB_ENV"
+          # GITHUB_PATH 后写者居前：setup-ohos 的 tool/node（18.20.1）会盖掉 Node 24，
+          # 而 vite build（rolldown 需要 Node >= 20 的 styleText）不能落回旧 Node。
+          echo "${NODE24_HOME}" >> "$GITHUB_PATH"
           echo "SDK API: ${{ steps.setup_ohos.outputs.api-version }}（${{ steps.setup_ohos.outputs.sdk-version }}）"
           node -v
           which hvigorw ohpm bun
