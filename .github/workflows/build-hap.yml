@@ -145,8 +145,19 @@ jobs:
           fi
 
       # ── 依赖 ────────────────────────────────────────────────────────────────
-      - name: ohpm install（oh_modules 为 gitignored，CI 必须自装）
-        run: ohpm install
+      - name: ohpm install（oh_modules 为 gitignored，CI 必须自装；_runner 网络偶发 60s 超时，重试）
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ohpm install; then
+              echo "ohpm install 成功（第 ${attempt} 次尝试）"
+              exit 0
+            fi
+            echo "::warning::ohpm install 第 ${attempt} 次失败（runner 网络偶发超时），重试…"
+            sleep 15
+          done
+          echo "::error::ohpm install 连续 3 次失败"
+          exit 1
 
       # ── 流水线 ──────────────────────────────────────────────────────────────
       - name: ① collect-runtime（运行时外壳 → electron/ + web_engine/ + SO 剪裁/品牌）
