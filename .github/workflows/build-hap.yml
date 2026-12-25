@@ -39,6 +39,7 @@ jobs:
       HARMONYPC_ELECTRON_SHA: 37b204871390bfca202c3183701ba329ac107935
       ELECTRON_BINARY_VERSION: v37.2.3-20260825.1
       ELECTRON_RELEASE_SIZE: '370460407'
+      BETTER_SQLITE3_SHA256: 4355dbcd55f90cbea5e4a9b511b5ecd00180e7a7f1367866ca4dffad180ee0e0
     steps:
       # ── 检出 ────────────────────────────────────────────────────────────────
       - name: Checkout oc-desktop-hos
@@ -66,6 +67,19 @@ jobs:
           test "$(stat -c%s "../harmonypc-electron-versions/${ELECTRON_BINARY_VERSION}-release.zip")" = "${ELECTRON_RELEASE_SIZE}" \
             || { echo "::error::v37 归档体积异常（期望 ${ELECTRON_RELEASE_SIZE} B）"; exit 1; }
           echo "v37 归档就绪 ✓（$(du -h "../harmonypc-electron-versions/${ELECTRON_BINARY_VERSION}-release.zip" | cut -f1)）"
+
+      - name: 下载 better-sqlite3 ohos 归档（collect-runtime 阶段 9 物化 better_sqlite3.node）
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 本仓库 release v2.5.1 附件（ABI 138，与 Electron 37 对齐）；collect-runtime 在
+          # ../harmonypc-electron-versions/better-sqlite3编译指导（Electron37）/ 下查找 .tar.gz。
+          mkdir -p "../harmonypc-electron-versions/better-sqlite3编译指导（Electron37）"
+          curl -fsSL --retry 3 -o "../harmonypc-electron-versions/better-sqlite3编译指导（Electron37）/better-sqlite3-ohos-v138.tar.gz" \
+            "https://github.com/fellow99/oc-desktop-hos/releases/download/v2.5.1/better-sqlite3-ohos-v138.tar.gz"
+          test "$(sha256sum "../harmonypc-electron-versions/better-sqlite3编译指导（Electron37）/better-sqlite3-ohos-v138.tar.gz" | cut -d' ' -f1)" = "${BETTER_SQLITE3_SHA256}" \
+            || { echo "::error::better-sqlite3 归档 SHA-256 不符"; exit 1; }
+          echo "better-sqlite3 ohos 归档就绪 ✓"
 
       # ── 工具链 ──────────────────────────────────────────────────────────────
       - name: Node 24（脚本执行）
