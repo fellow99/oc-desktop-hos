@@ -12,9 +12,9 @@
 | 项 | 值 |
 |---|---|
 | 应用名 / bundleName | **OC Desktop** / `top.fellow99.oc.OCDesktopHos` |
-| 版本 | **`2.4.1`** / `versionCode` **20401**（规则 `major*10000 + minor*100 + patch`；版本规格见 `specs/011-version-2.4.1/`） |
+| 版本 | **`2.5.1`** / `versionCode` **20501**（规则 `major*10000 + minor*100 + patch`；版本规格见 `specs/011-version-2.5.1/`） |
 | 目标设备 | `2in1` / `tablet`（不做 phone） |
-| 上游基线 | opencode **v2.4.1**（tag `v2.4.1` / 提交 `6f0514052a` / 分支 `Branch_v2.4.1`） |
+| 上游基线 | opencode **v2.5.1**（tag `v2.5.1` / 提交 `d98c6c183c` / 分支 `Branch_v2.5.1`） |
 | 运行时 | Electron **37**（`v37.2.3-20260825.1` = Node **22.17.0** / Chromium 138 / ABI **v138**）；Electron 40（Node 24.11.1）为触发式备选 |
 | 工程规划 | [`docs/工程规划-V2.md`](docs/工程规划-V2.md)（**唯一设计依据**；V1 为历史基线） |
 | 骨架镜像源 | `dsh-desktop-hos`（只镜框架，不搬业务） |
@@ -27,7 +27,7 @@ electron/            entry 模块：运行时 SO + Chromium 资源 + Ability 装
 web_engine/          HAR：ArkTS 桥接层 + resfile 承载应用产物（含 opencode-dist.tar.gz）
 src-main/            Electron 主进程源码（main.js / sidecar.js / tar-extract.js）
 scripts/             构建流水线（见下）
-patches/v2.4.1/      对上游的幂等补丁（含 README；v2.2.5/v2.3.0/v2.1.2/v2.0.26 目录为历史锚点）
+patches/v2.5.1/      对上游的幂等补丁（含 README；v2.2.5/v2.3.0/v2.1.2/v2.0.26 目录为历史锚点）
 runtime-overlays/    copy 后回盖白名单（模块清单 / 显示名资源）
 specs/               NNN-name/{spec.md,plan.md} 规格体系（索引见 specs/README.md）
 docs/                工程规划 + 四件套（能力清单 / ACL 清单 / toybox 清单 / 真机验证记录）
