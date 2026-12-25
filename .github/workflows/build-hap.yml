@@ -67,6 +67,17 @@ jobs:
           [ "${actual}" = "${HARMONYPC_ELECTRON_SHA}" ] || { echo "::error::harmonypc-electron 与钉住的 commit 不一致"; exit 1; }
           test -f ../harmonypc-electron/ohos_hap/runtime-manifest.json || { echo "::error::运行时外壳缺 runtime-manifest.json"; exit 1; }
 
+      - name: 检出父工程品牌素材（opencode-workspace assets → ../assets）
+        shell: bash
+        run: |
+          set -euo pipefail
+          # ⚠ 路径必须用 $GITHUB_WORKSPACE 拼绝对路径：runner 布局是 work/<repo>/<repo>，
+          #   相对 ../ 的层数差一级会让 symlink 指向不存在位置。
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/fellow99/opencode-workspace.git "$GITHUB_WORKSPACE/../opencode-workspace"
+          git -C "$GITHUB_WORKSPACE/../opencode-workspace" sparse-checkout set assets
+          ln -sf "$GITHUB_WORKSPACE/../opencode-workspace/assets" "$GITHUB_WORKSPACE/../assets"
+          ls "$GITHUB_WORKSPACE/../assets/logo.png" >/dev/null && echo "品牌素材就绪 ✓"
+
       - name: 下载 Electron v37 发行版归档（SO + Chromium 资源；collect-runtime 解压）
         shell: bash
         run: |
