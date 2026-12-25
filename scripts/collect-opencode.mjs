@@ -55,7 +55,9 @@ const CACHE_DIR = join(PROJECT_ROOT, '.cache');
 const APP_RESFILE_DIR = join(PROJECT_ROOT, 'web_engine', 'src', 'main', 'resources', 'resfile', 'resources', 'app');
 
 const args = parseArgs();
-const PRODUCT_DIR = resolve(args.get('product', join(WORKSPACE_ROOT, 'opencode', 'packages', 'cli', 'dist-node')));
+// CI（workflow_dispatch）通过 OPENCODE_DIR 指向检出的上游仓库；本地默认仍走 ../opencode。
+const UPSTREAM_ROOT = resolve(process.env.OPENCODE_DIR || join(WORKSPACE_ROOT, 'opencode'));
+const PRODUCT_DIR = resolve(args.get('product', join(UPSTREAM_ROOT, 'packages', 'cli', 'dist-node')));
 const OUT_DIR = resolve(args.get('out', join(PROJECT_ROOT, '.stage')));
 const STAGE_DIR = join(OUT_DIR, 'dist-node');
 const ARCHIVE = join(OUT_DIR, 'opencode-dist.tar.gz');
