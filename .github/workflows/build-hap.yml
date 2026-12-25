@@ -1,0 +1,181 @@
+# build-hap.yml —— CI 构建**未签名** HAP（OC Desktop · Electron on HarmonyOS Edition）
+#
+# 背景：
+#   - 签名材料零入库（committed build-profile.json5 的 signingConfigs 为空）⇒ CI 不持有
+#     签名配置，hvigor 如实产出**未签名**包；装机前本地补签名（signing.debug.local.json）。
+#   - 运行时外壳来自兄弟仓库 harmonypc-electron（ArkTS 壳 + runtime-manifest.json），
+#     SO/Chromium 资源来自 v37 发行版归档（../harmonypc-electron-versions/，370 MB zip 内含 tar.gz）。
+#   - opencode 产物链：collect-runtime → build-opencode（补丁 6/6 → node22 bundle → collect）
+#     → hvigorw assembleHap。
+#   - bun 守卫：上游 build-node 要求 ^1.4.4，CI 用 oven-sh/setup-bun 1.4.5。
+#
+# 发布口径（参考 pi-desktop 系）：
+#   push v* tag → 自动创建 GitHub Release（附件 = 未签名 HAP + SHA-256）；
+#   main push / PR / workflow_dispatch → 只留 Actions artifact（7 天），不发 Release。
+#   smoke-node22 门禁（host 侧 Node 22.17.0）不在 CI 跑：CI 工件仅留存证据，真机装机前本地跑全绿。
+
+name: build-unsigned-hap
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-unsigned-hap-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # 发布步 softprops/action-gh-release 需要（仅 tag 事件实际写 Release）
+
+jobs:
+  build-unsigned-hap:
+    name: 运行时 → opencode 产物 → 未签名 HAP（ubuntu-24.04）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150   # 370MB 归档下载 + bun install + bundle + hvigor，首跑留足余量
+    env:
+      HARMONYPC_ELECTRON_SHA: 37b204871390bfca202c3183701ba329ac107935
+      ELECTRON_BINARY_VERSION: v37.2.3-20260825.1
+      ELECTRON_RELEASE_SIZE: '370460407'
+    steps:
+      # ── 检出 ────────────────────────────────────────────────────────────────
+      - name: Checkout oc-desktop-hos
+        uses: actions/checkout@v4
+
+      - name: 克隆兄弟 harmonypc-electron（运行时外壳 + runtime-manifest.json）
+        shell: bash
+        run: |
+          set -euo pipefail
+          # lib.unstripped/*.so 不在 git 树内；ArkTS 壳源码 + manifest 是 collect-runtime 的契约面。
+          GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/fellow99/harmonypc-electron.git ../harmonypc-electron
+          git -C ../harmonypc-electron checkout ${HARMONYPC_ELECTRON_SHA}
+          actual=$(git -C ../harmonypc-electron rev-parse HEAD)
+          echo "harmonypc-electron @ ${actual}（期望 ${HARMONYPC_ELECTRON_SHA}）"
+          [ "${actual}" = "${HARMONYPC_ELECTRON_SHA}" ] || { echo "::error::harmonypc-electron 与钉住的 commit 不一致"; exit 1; }
+          test -f ../harmonypc-electron/ohos_hap/runtime-manifest.json || { echo "::error::运行时外壳缺 runtime-manifest.json"; exit 1; }
+
+      - name: 下载 Electron v37 发行版归档（SO + Chromium 资源；collect-runtime 解压）
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../harmonypc-electron-versions
+          curl -fsSL --retry 3 -o "../harmonypc-electron-versions/${ELECTRON_BINARY_VERSION}-release.zip" \
+            "https://github.com/fellow99/harmonypc-electron/releases/download/${ELECTRON_BINARY_VERSION}/${ELECTRON_BINARY_VERSION}-release.zip"
+          test "$(stat -c%s "../harmonypc-electron-versions/${ELECTRON_BINARY_VERSION}-release.zip")" = "${ELECTRON_RELEASE_SIZE}" \
+            || { echo "::error::v37 归档体积异常（期望 ${ELECTRON_RELEASE_SIZE} B）"; exit 1; }
+          echo "v37 归档就绪 ✓（$(du -h "../harmonypc-electron-versions/${ELECTRON_BINARY_VERSION}-release.zip" | cut -f1)）"
+
+      # ── 工具链 ──────────────────────────────────────────────────────────────
+      - name: Node 24（脚本执行）
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: JDK 17（hvigor JVM 任务；未签名构建跳过 SignHap，保险保留）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: HarmonyOS Command Line Tools（ErBWs/ohos-sdk 镜像，sha256 校验）
+        id: setup_ohos
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: 6.1.1.280
+          cache: true
+      - name: bun 1.4.5（上游 build-node 守卫要求 ^1.4.4）
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: 导出 DEVECO_SDK_HOME / DEVECO_NODE_HOME
+        shell: bash
+        run: |
+          set -euo pipefail
+          # hvigor 用 CLI 内置 Node（与本机 build-hap.ps1 同口径）。
+          BUNDLED_NODE_HOME="$(dirname "${HOS_SDK_HOME}")/tool/node/bin"
+          test -x "${BUNDLED_NODE_HOME}/node" || { echo "::error::未找到 CLI 内置 node：${BUNDLED_NODE_HOME}"; exit 1; }
+          echo "DEVECO_NODE_HOME=${BUNDLED_NODE_HOME}" >> "$GITHUB_ENV"
+          echo "DEVECO_SDK_HOME=${HOS_SDK_HOME}" >> "$GITHUB_ENV"
+          echo "SDK API: ${{ steps.setup_ohos.outputs.api-version }}（${{ steps.setup_ohos.outputs.sdk-version }}）"
+          node -v
+          which hvigorw ohpm bun
+
+      # ── 签名面净化（committed build-profile.json5 的 signingConfigs 必须为空 ⇒ 未签名）──
+      - name: 净化签名配置（违反「签名材料零入库」纪律则显式失败）
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -q '"signingConfigs": \[\]' build-profile.json5; then
+            echo "签名面为空 ✓（CI 产出未签名 HAP）"
+          else
+            echo "::error::build-profile.json5 的 signingConfigs 非空 —— 违反签名材料零入库纪律；请将入库版改回 \"signingConfigs\": []，本地签名走 signing.*.local.json"
+            exit 1
+          fi
+
+      # ── 依赖 ────────────────────────────────────────────────────────────────
+      - name: ohpm install（oh_modules 为 gitignored，CI 必须自装）
+        run: ohpm install
+
+      # ── 流水线 ──────────────────────────────────────────────────────────────
+      - name: ① collect-runtime（运行时外壳 → electron/ + web_engine/ + SO 剪裁/品牌）
+        run: node scripts/collect-runtime.mjs
+
+      - name: ② build-opencode（补丁 6/6 → node22 bundle → collect → 品牌断言）
+        run: OPENCODE_NODE_TARGET=node22 node scripts/build-opencode.mjs --no-smoke
+
+      # ── hvigor（未签名）────────────────────────────────────────────────────
+      - name: ③ hvigorw assembleHap（SIGN_MODE 未给材料 ⇒ 未签名）
+        shell: bash
+        run: |
+          set -euo pipefail
+          hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon
+
+      - name: 产物断言（未签名 HAP 存在 + 体积）
+        shell: bash
+        run: |
+          set -euo pipefail
+          HAP=electron/build/default/outputs/default/electron-default-unsigned.hap
+          test -f "$HAP" || { echo "::error::未找到未签名 HAP：$HAP"; exit 1; }
+          ls -l "$HAP"
+          echo "体积: $(du -h "$HAP" | cut -f1)"
+
+      - name: 收集产物（SHA-256 清单）
+        shell: bash
+        run: |
+          set -euo pipefail
+          HAP=electron/build/default/outputs/default/electron-default-unsigned.hap
+          mkdir -p dist
+          NAME="oc-desktop-hos-${GITHUB_REF_NAME}-${GITHUB_SHA:0:8}"
+          cp "$HAP" "dist/${NAME}-unsigned.hap"
+          (cd dist && sha256sum "${NAME}-unsigned.hap" > "${NAME}-unsigned.hap.sha256")
+          ls -l dist
+
+      - name: 上传工件（未签名 HAP + SHA-256，7 天留存）
+        uses: actions/upload-artifact@v4
+        with:
+          name: oc-desktop-hos-unsigned-hap-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      # ── 发布（仅 v* tag 触发；main push / PR / dispatch 到此为止，只留工件）─────
+      - name: GitHub Release（未签名 HAP 自动发布；发布信息注明装机前需自行签名）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: OC Desktop HOS ${{ github.ref_name }}
+          body: |
+            ## ⚠️ 未签名 HAP —— 装机前请自行签名
+
+            本 release 附件为 **未签名** HAP（`*-unsigned.hap`）：鸿蒙对侧载安装做签名
+            校验，未签名包直接安装会失败。请先用 DevEco Studio（对该 bundleName
+            `top.fellow99.oc.OCDesktopHos`「自动生成签名」）或 `hap-sign-tool` 自行签名，
+            再装机；`.sha256` 附件用于核对下载完整性。
+
+            - 版本 / 载荷 / 工具链等构建细节见本 release 的 Actions 日志
+            - 同一产物亦在 Actions artifact 留存 7 天
+            构建提交 `${{ github.sha }}`。
+          files: |
+            dist/*.hap
+            dist/*.sha256
+          generate_release_notes: true
