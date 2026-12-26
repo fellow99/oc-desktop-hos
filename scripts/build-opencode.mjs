@@ -23,6 +23,7 @@
  */
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import {
   banner,
   extractZip,
@@ -64,6 +65,7 @@ function main() {
   stage1Patches();
   if (!SKIP_INSTALL) stage2Install();
   stage3Build();
+  stage3bPatchSqlite();
   stage4Collect();
   if (!NO_SMOKE) stage5Smoke();
   console.log('[oc-desktop] 完成：opencode Node 产物已构建并收集');
@@ -201,6 +203,22 @@ function stage3Build() {
     `内嵌 UI 归档未生成: ${join(product, 'assets', 'app-archive.bin')}（根路径会 404，见工程规划 §2.3）`,
   );
   log('build-opencode', `产物就绪: ${product}`);
+}
+
+function stage3bPatchSqlite() {
+  banner('build-opencode', '修补 dist-node/opencode.mjs（node:sqlite → better-sqlite3 shim）');
+  const file = join(OPENCODE_DIR, 'packages', 'cli', 'dist-node', 'opencode.mjs');
+  const src = readText(file);
+  // Electron 37 / Node 22.17 无 node:sqlite binding：静态 import 会令 ESM 实例化挂起。
+  // 替换为 require-based better-sqlite3 shim（sqlite.ohos.ts 已验证的路径）。
+  const patched = src.replace(
+    /import\s+(\S+)\s+from"node:sqlite"/,
+    'const $1=(()=>{try{return createRequire(import.meta.url)(process.env.OPENCODE_BETTER_SQLITE3_PATH??"better-sqlite3")}catch{return createRequire(import.meta.url)("node:sqlite")}})()',
+  );
+  require_(patched !== src, 'node:sqlite import 未找到（构建产物可能已变化）');
+  const { writeFileSync } = createRequire(import.meta.url)('node:fs');
+  writeFileSync(file, patched, 'utf8');
+  log('build-opencode', 'node:sqlite → better-sqlite3 shim 已注入');
 }
 
 function execNode(script, extra = []) {
