@@ -831,14 +831,24 @@ function createWindow() {
     show: true,
     autoHideMenuBar: true,
     webPreferences: {
-      // 内嵌 UI 与 API 同源，不需要 preload 桥（工程规划 §3.3/§4.3）
-      contextIsolation: true,
-      nodeIntegration: false,
+      // 鸿蒙 Electron 分支的标准配置（与 dsh/pi 一致）：
+      // nodeIntegration:true + contextIsolation:false + sandbox:false
+      // sandbox 必须显式关闭：file:// 或 data: 页面在沙箱内无法发起 HTTP 请求。
+      sandbox: false,
+      nodeIntegration: true,
+      contextIsolation: false,
       spellcheck: false,
     },
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
+  });
+  // 渲染失败/页面控制台错误落盘（与 dsh 同款诊断）
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, failedUrl) => {
+    log(`[${currentStage}] did-fail-load ${code} ${desc} ${failedUrl}`);
+  });
+  mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2) log(`[${currentStage}] renderer console.error: ${message} (${sourceId}:${line})`);
   });
   return mainWindow;
 }

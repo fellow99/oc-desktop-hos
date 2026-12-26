@@ -572,6 +572,25 @@ function addCounts(target, text, tokens) {
 export function brandText(text) {
   const restorations = [];
   let masked = text;
+  // 代码上下文掩码：`OpenCode` 作为 JS 标识符（对象键/导出名/成员访问）不能替换。
+  // 判据：后跟 `:`+非`//`（排除 URL 协议 `opencode://`）、`.`、或处于 `e({...})` 导出形态。
+  // 文案中的 OpenCode（后跟空格/标点/中文）不受影响。
+  const codeContext = [];
+  masked = masked.replace(/OpenCode(?=\s*:)/g, (m, offset) => {
+    const after = masked.slice(offset + m.length, offset + m.length + 2);
+    if (after.startsWith('//')) return m; // `OpenCode://` 不存在，但防御 URL 注释
+    codeContext.push(offset);
+    return `\u0000id${codeContext.length - 1}\u0000`;
+  });
+  masked = masked.replace(/OpenCode(?=\.)/g, (m, offset) => {
+    codeContext.push(offset);
+    return `\u0000id${codeContext.length - 1}\u0000`;
+  });
+  // HTTP header 名（X-OpenCode-*）也属代码上下文：服务端按字面量识别
+  masked = masked.replace(/OpenCode(?=-[A-Z])/g, (m, offset) => {
+    codeContext.push(offset);
+    return `\u0000id${codeContext.length - 1}\u0000`;
+  });
   PROTECTED_SUBSTRINGS.forEach((token, index) => {
     if (countOccurrences(masked, token) === 0) return;
     const sentinel = `\u0000b${index}\u0000`;
@@ -581,8 +600,11 @@ export function brandText(text) {
   // HTML 压缩器会去掉属性值引号（如 aria-label=OpenCode）；品牌名含空格，补回引号
   // 否则会被解析成两个属性。其后的全局替换不会再碰到它。
   masked = masked.replace(/=OpenCode(?=[>\s])/g, `="${BRAND_NAME}"`);
-  // 标识符守卫（见上方注释）：保护清单已掩码，所以这里看到的都是将被替换的位置
-  const identifierLike = new RegExp(`${UPSTREAM_BRAND}[A-Z0-9_$]`, "g");
+  // 标识符守卫（见上方注释）：保护清单已掩码，所以这里看到的都是将被替换的位置。
+  // 上下文判定：OpenCode 后跟 [A-Z0-9_$]（连写标识符）**或** `:`（JS 导出/对象键，如
+  // `{OpenCode:()=>J}`）、`.`（成员访问，如 `OpenCode.something`）都属代码上下文，
+  // 替换成含空格的品牌名会直接产生语法错误（真机 Electron 白屏根因）。
+  const identifierLike = new RegExp(`${UPSTREAM_BRAND}[A-Z0-9_$:.]`, "g");
   const risky = masked.match(identifierLike);
   require_(
     !risky,
@@ -591,6 +613,10 @@ export function brandText(text) {
   );
   const replaced = countOccurrences(masked, UPSTREAM_BRAND);
   let out = masked.split(UPSTREAM_BRAND).join(BRAND_NAME);
+  // 还原代码上下文标识符
+  codeContext.forEach((_, index) => {
+    out = out.split(`\u0000id${index}\u0000`).join(UPSTREAM_BRAND);
+  });
   for (const [sentinel, token] of restorations) out = out.split(sentinel).join(token);
   require_(!out.includes('\u0000'), '品牌化内部错误：掩码未完全还原（会破坏产物）');
   return { text: out, replaced };
@@ -945,11 +971,15 @@ export function assertArchiveBranded(bytes, options = {}) {
   }
   let unprotected = 0;
   for (const key of keys) {
-    // 逐资产先掩码保护清单，再统计「以本应用为指称」的残留字面量
+    // 逐资产先掩码保护清单，再掩码代码上下文标识符（与 brandText 同款判据），
+    // 剩余的才是「以本应用为指称」的残留字面量
     let masked = rawOf[key]?.toString('utf8') ?? '';
     PROTECTED_SUBSTRINGS.forEach((token, tokenIndex) => {
       masked = masked.split(token).join(`\u0000b${tokenIndex}\u0000`);
     });
+    masked = masked.replace(/OpenCode(?=\s*:)/g, '\u0000ctx\u0000');
+    masked = masked.replace(/OpenCode(?=\.)/g, '\u0000ctx\u0000');
+    masked = masked.replace(/OpenCode(?=-[A-Z])/g, '\u0000ctx\u0000');
     unprotected += countOccurrences(masked, UPSTREAM_BRAND);
   }
   add(`以本应用为指称的 ${UPSTREAM_BRAND} 字面量 === 0`, unprotected === 0, `${unprotected} 处`);
